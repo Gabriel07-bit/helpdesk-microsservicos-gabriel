@@ -1,38 +1,50 @@
+x-comum: &comum
+  env_file: .env
+  read_only: true
+  tmpfs:
+    - /tmp
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
 services:
   usuarios:
+    <<: *comum
     build: ./servicos/usuarios
-    env_file: .env
     environment:
       DADOS_EXEMPLO: ${DADOS_EXEMPLO:-1}
     volumes:
       - dados_usuarios:/dados
-    read_only: true
-    tmpfs:
-      - /tmp
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
     ports:
       - "127.0.0.1:8001:8000"   # TEMPORÁRIO (teste)
 
   inventario:
+    <<: *comum
     build: ./servicos/inventario
-    env_file: .env
     environment:
       DADOS_EXEMPLO: ${DADOS_EXEMPLO:-1}
     volumes:
       - dados_inventario:/dados
-    read_only: true
-    tmpfs:
-      - /tmp
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
     ports:
       - "127.0.0.1:8002:8000"   # TEMPORÁRIO (teste)
+
+  chamados:
+    <<: *comum
+    build: ./servicos/chamados
+    environment:
+      DADOS_EXEMPLO: ${DADOS_EXEMPLO:-1}
+      USUARIOS_URL: http://usuarios:8000
+      INVENTARIO_URL: http://inventario:8000
+    depends_on:
+      - usuarios
+      - inventario
+    volumes:
+      - dados_chamados:/dados
+    ports:
+      - "127.0.0.1:8003:8000"   # TEMPORÁRIO (teste)
 
 volumes:
   dados_usuarios:
   dados_inventario:
+  dados_chamados:
