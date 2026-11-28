@@ -1,155 +1,130 @@
-# HelpDesk TI · versão monolítica
+# HelpDesk TI · versão microsserviços
 
-Sistema de chamados de TI (no estilo de um GLPI simplificado), feito em **Python + FastAPI**.
-É a aplicação base da atividade de **Arquitetura de Software**: hoje ela é um **monólito**;
-a missão de cada aluno é transformá-la em **microsserviços** (veja [DESAFIO.md](DESAFIO.md)).
+**Vídeo de demonstração:** LINK_DO_VIDEO_AQUI
 
-## Telas do sistema
+**Curso:** Análise e Desenvolvimento de Sistemas
+**Disciplina:** Arquitetura de Software
+**Aluno:** Gabriel Henrique · **Matrícula:** 01777141
 
-![Demonstração: entrar, abrir, atribuir, resolver e fechar um chamado](docs/demo.gif)
+Sistema de chamados de TI em **Python + FastAPI**, que antes era um monólito e agora está dividido em
+**3 microsserviços** (Usuários, Inventário e Chamados) atrás de um **API Gateway**.
+Cada serviço tem o **seu próprio banco de dados**, e tudo sobe com um único comando.
 
-| Login | Painel do técnico | Chamado resolvido |
+## Arquitetura
+
+```mermaid
+flowchart LR
+    Tela[Navegador] -->|porta 8000| GW[API Gateway]
+    GW -->|/auth, /usuarios| U[Serviço de Usuários]
+    GW -->|/ativos| I[Serviço de Inventário]
+    GW -->|/chamados, /notificacoes| C[Serviço de Chamados]
+    C -->|HTTP + token| U
+    C -->|HTTP + token| I
+    U --- BU[(Banco de Usuários)]
+    I --- BI[(Banco de Inventário)]
+    C --- BC[(Banco de Chamados)]
+```
+
+Só o gateway é acessível de fora (porta 8000). Os serviços e os bancos ficam numa rede interna do Docker,
+sem nenhuma porta publicada.
+
+| Serviço | Responsabilidade | Banco |
 |---|---|---|
-| ![Login](docs/01-login.png) | ![Painel](docs/02-painel.png) | ![Chamado resolvido](docs/03-chamado-resolvido.png) |
+| **gateway** | Única porta de entrada: serve a tela e encaminha cada rota ao serviço dono dela | nenhum |
+| **usuarios** | Cadastro de usuários, login e emissão dos tokens JWT | `usuarios.db` |
+| **inventario** | Cadastro e consulta de equipamentos | `inventario.db` |
+| **chamados** | Chamados, SLA, comentários e notificações | `chamados.db` |
 
-## O que o sistema faz
+## Decisões de arquitetura
 
-- **Login** com e-mail e senha; cada pessoa vê e faz só o que o seu perfil permite.
-- Cadastra **usuários** e **equipamentos** (inventário de TI).
-- **Abre chamados** com prioridade e calcula o prazo de atendimento (SLA): crítica 4 h, alta 8 h, média 24 h, baixa 72 h.
-- **Atribui** chamados a técnicos, controla o **status** e aceita **comentários**.
-- Registra **notificações** quando um chamado é aberto, atribuído ou resolvido.
-- Mostra um **painel** com totais por status e chamados atrasados.
+**1. Um banco por serviço, sem chave estrangeira entre eles.**
+No monólito, `chamados` tinha chaves estrangeiras para `usuarios` e `ativos`. Isso não existe mais:
+o serviço de Chamados guarda só o **id** do solicitante, do técnico e do equipamento, e confere se eles
+existem **perguntando por HTTP** ao serviço dono do dado. Assim cada serviço pode mudar o próprio banco
+sem quebrar os outros.
 
-### Perfis e permissões
+**2. Autenticação com JWT compartilhado.**
+O serviço de Usuários é o único que confere senha e emite o token. Os demais serviços **só validam a
+assinatura** do token (com o mesmo `JWT_SEGREDO`, vindo do `.env`) e leem o id e o perfil de dentro dele.
+Nenhum serviço de fora do Usuários precisa de tabela de usuários.
+O segredo passou a ser **obrigatório**: antes, se faltasse, o monólito gerava um aleatório, o que em
+microsserviços faria cada serviço assinar com um segredo diferente.
 
-| Ação | Solicitante | Técnico | Administrador |
-|---|:-:|:-:|:-:|
-| Abrir chamado | ✅ | ✅ | ✅ |
-| Ver chamados | só os seus | todos | todos |
-| Comentar | nos seus | todos | todos |
-| Atribuir e resolver | ❌ | ✅ | ✅ |
-| Fechar ou reabrir um chamado resolvido | os seus | ✅ | ✅ |
-| Cadastrar equipamentos | ❌ | ✅ | ✅ |
-| Cadastrar usuários | ❌ | ❌ | ✅ |
+**3. Repasse do token entre serviços.**
+Quando Chamados consulta Usuários ou Inventário, ele repassa o `Authorization` do usuário que fez o pedido.
+As regras de permissão continuam valendo em toda a cadeia.
+
+**4. Falha de um serviço não derruba os outros.**
+Toda chamada entre serviços tem **timeout** (3 s). Se o Inventário cair, abrir um chamado **sem
+equipamento** continua funcionando; abrir **com equipamento** responde `503` com uma mensagem clara.
+O gateway também responde `503` se o serviço de destino estiver fora do ar.
+
+**5. Gateway como única porta de entrada.**
+Centraliza o acesso, esconde a topologia interna e permite trocar ou escalar um serviço sem mudar a tela.
+
+**6. Contêineres endurecidos.**
+Todos rodam com usuário sem privilégio, sistema de arquivos somente leitura, sem capacidades extras
+(`cap_drop: ALL`) e `no-new-privileges`. Só o volume do banco é gravável.
+
+## Trade-offs e limitações (o que muda ao sair do monólito)
+
+- **Consistência eventual:** sem chave estrangeira, um chamado pode apontar para um usuário ou equipamento
+  que foi removido depois. A validação acontece só na hora de criar ou atribuir.
+- **Token vale até expirar:** como os serviços confiam no token, um usuário desativado continua com acesso
+  até o token vencer (60 min por padrão). No monólito isso era conferido no banco a cada pedido.
+- **Limite de tentativas de login em memória:** funciona com uma instância do serviço de Usuários; com
+  várias, precisaria de um armazenamento compartilhado (por exemplo, Redis).
+- **Notificações dentro de Chamados:** por simplicidade, ficam no mesmo serviço. O passo natural seguinte
+  é um serviço próprio, alimentado por eventos (`ChamadoAberto`, `ChamadoAtribuido`, `ChamadoResolvido`).
 
 ## Como rodar
 
-**Com Docker**
+Precisa de Docker e Docker Compose.
 
 ```bash
+cp .env.example .env
+sed -i '/^JWT_SEGREDO=/d' .env
+echo "JWT_SEGREDO=$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')" >> .env
 docker compose up --build
 ```
 
-**Sem Docker** (Python 3.11 ou mais novo)
+Abra http://localhost:8000. Para parar e apagar os bancos: `docker compose down -v`.
 
-```bash
-pip install -r requirements-dev.txt
-uvicorn app.main:app --reload
-```
+### Contas de exemplo
 
-Depois abra:
+Todas usam a senha **`Helpdesk2026`** (só para aula; em produção use `DADOS_EXEMPLO=0`).
 
-- Tela do HelpDesk: http://localhost:8000
-- Documentação da API (Swagger): http://localhost:8000/docs (clique em **Authorize** e cole o token do login)
+| E-mail | Perfil |
+|---|---|
+| `admin@empresa.com` | Administrador |
+| `carla@empresa.com` | Técnica |
+| `diego@empresa.com` | Técnico |
+| `ana@empresa.com` | Solicitante |
+| `bruno@empresa.com` | Solicitante |
 
-### Contas de acesso
+## Rotas (todas pelo gateway, porta 8000)
 
-Não é preciso criar conta: o sistema já começa com estes usuários.
-Todos usam a senha **`Helpdesk2026`**.
-
-| E-mail | Perfil | O que pode fazer |
-|---|---|---|
-| `admin@empresa.com` | Administrador | Tudo, inclusive cadastrar usuários |
-| `carla@empresa.com` | Técnica | Ver todos os chamados, atribuir, resolver e cadastrar equipamentos |
-| `diego@empresa.com` | Técnico | O mesmo que a Carla |
-| `ana@empresa.com` | Solicitante | Abrir chamados e ver só os próprios |
-| `bruno@empresa.com` | Solicitante | O mesmo que a Ana |
-
-Dicas:
-
-- Para testar o fluxo completo (abrir, atribuir, resolver e fechar), entre como **Carla**.
-- Para testar as permissões, entre como **Ana**: ela não vê os chamados do Bruno.
-- Para trocar a senha de todas as contas, defina `SENHA_EXEMPLO` no arquivo `.env`.
-- As contas só são criadas quando o sistema sobe com `DADOS_EXEMPLO=1` (o padrão), e só na primeira vez, com o banco vazio.
-
-> Estas contas têm senha conhecida e servem só para aula. Em produção, use `DADOS_EXEMPLO=0`.
-
-### Configuração
-
-Copie `.env.example` para `.env` e ajuste. O principal é o `JWT_SEGREDO`, que assina os logins.
-O arquivo `.env` nunca deve ir para o GitHub (ele já está no `.gitignore`).
-
-## Testes
-
-```bash
-pytest -q
-```
-
-São 36 testes, incluindo **testes de segurança** (`tests/test_seguranca.py`): login, token falso ou vencido,
-bloqueio de tentativas, permissões por perfil, campos extras e limites de tamanho.
-A cada envio ao GitHub, os testes rodam sozinhos e o `pip-audit` confere se alguma dependência tem falha conhecida.
-
-## Segurança
-
-Veja o que está protegido e o que fazer antes de usar em produção em [SECURITY.md](SECURITY.md).
-
-## Arquitetura atual (monólito)
-
-Uma aplicação, um banco e uma implantação. O código é dividido em **módulos**, e cada módulo
-só usa a **porta pública** do outro (o arquivo `servico.py`).
-
-```mermaid
-flowchart TB
-    Tela[Tela do HelpDesk] --> API
-    subgraph API[Aplicação HelpDesk · um processo]
-        Auth[auth]
-        Usuarios[usuarios]
-        Inventario[inventario]
-        Chamados[chamados]
-        Notificacoes[notificacoes]
-        Auth -->|confere a senha| Usuarios
-        Chamados -->|chamada de função| Usuarios
-        Chamados -->|chamada de função| Inventario
-        Chamados -->|chamada de função| Notificacoes
-    end
-    API --> BD[(Banco único)]
-```
-
-```
-app/
-├── main.py            # junta os módulos e sobe a aplicação
-├── config.py          # configurações (variáveis de ambiente)
-├── database.py        # conexão com o banco único
-├── seguranca_http.py  # cabeçalhos de segurança e limite de tamanho
-├── erros.py           # erros de negócio
-├── dados_exemplo.py   # dados iniciais (só para aula)
-├── web/               # tela: index.html, app.js, estilo.css
-├── auth/              # senhas (scrypt), tokens JWT, login, limite de tentativas
-├── usuarios/          # modelos, esquemas, repositorio, servico (público), rotas
-├── inventario/
-├── chamados/          # depende de usuarios, inventario e notificacoes
-└── notificacoes/
-```
-
-Em `app/chamados/servico.py`, os comentários `# vira chamada HTTP` e `# vira evento` marcam
-os pontos que mudam quando o sistema for separado.
-
-## Rotas principais
-
-Todas exigem login, exceto `/auth/login` e `/saude`.
-
-| Método | Rota | O que faz | Quem pode |
+| Método | Rota | Serviço | Quem pode |
 |---|---|---|---|
-| POST | `/auth/login` | Entra e recebe o token | Todos |
-| GET | `/auth/eu` | Dados de quem está logado | Logado |
-| POST | `/usuarios` | Cria usuário | Admin |
-| GET | `/usuarios` | Lista usuários (sem e-mail) | Logado |
-| POST / GET | `/ativos` | Cria e lista equipamentos | Técnico e admin / logado |
-| POST | `/chamados` | Abre chamado em nome de quem está logado | Logado |
-| GET | `/chamados` | Lista chamados | Logado (solicitante vê só os seus) |
-| GET | `/chamados/painel` | Totais por status e atrasados | Logado |
-| PATCH | `/chamados/{id}/atribuir` | Atribui a um técnico | Técnico e admin |
-| PATCH | `/chamados/{id}/status` | Muda o status | Técnico e admin (solicitante: fechar ou reabrir) |
-| POST | `/chamados/{id}/comentarios` | Comenta no chamado | Envolvidos |
-| GET | `/notificacoes` | Minhas notificações | Logado |
+| POST | `/auth/login` | Usuários | Todos |
+| GET | `/auth/eu` | Usuários | Logado |
+| POST / GET | `/usuarios` | Usuários | Admin / logado |
+| POST / GET | `/ativos` | Inventário | Técnico e admin / logado |
+| POST / GET | `/chamados` | Chamados | Logado (solicitante vê só os seus) |
+| GET | `/chamados/painel` | Chamados | Logado |
+| PATCH | `/chamados/{id}/atribuir` | Chamados | Técnico e admin |
+| PATCH | `/chamados/{id}/status` | Chamados | Técnico e admin (solicitante: fechar ou reabrir) |
+| POST | `/chamados/{id}/comentarios` | Chamados | Envolvidos |
+| GET | `/notificacoes` | Chamados | Logado |
+| GET | `/saude` | Gateway | Todos (cada serviço também tem a sua) |
+
+## Estrutura
+
+```
+servicos/
+├── gateway/      # porta 8000: tela + encaminhamento de rotas
+├── usuarios/     # login, JWT e usuários (banco próprio)
+├── inventario/   # equipamentos (banco próprio)
+└── chamados/     # chamados e notificações (banco próprio, chama os outros por HTTP)
+docker-compose.yml
+```
