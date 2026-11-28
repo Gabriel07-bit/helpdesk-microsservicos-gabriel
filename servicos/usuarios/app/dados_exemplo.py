@@ -7,11 +7,11 @@ from app.usuarios import repositorio, servico
 from app.usuarios.esquemas import UsuarioCriar
 
 USUARIOS = [
-    ("Administrador", "admin@empresa.com", "admin"),
-    ("Carla", "carla@empresa.com", "tecnico"),
-    ("Diego", "diego@empresa.com", "tecnico"),
-    ("Ana", "ana@empresa.com", "solicitante"),
-    ("Bruno", "bruno@empresa.com", "solicitante"),
+    ("Admin TI", "admin@empresa.com", "admin"),
+    ("Ana Souza", "ana@empresa.com", "solicitante"),
+    ("Bruno Lima", "bruno@empresa.com", "solicitante"),
+    ("Carla Dias", "carla@empresa.com", "tecnico"),
+    ("Diego Rocha", "diego@empresa.com", "tecnico"),
 ]
 
 
