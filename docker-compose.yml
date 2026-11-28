@@ -9,6 +9,16 @@ x-comum: &comum
     - ALL
 
 services:
+  gateway:
+    <<: *comum
+    build: ./servicos/gateway
+    ports:
+      - "127.0.0.1:8000:8000"   # única porta exposta
+    depends_on:
+      - usuarios
+      - inventario
+      - chamados
+
   usuarios:
     <<: *comum
     build: ./servicos/usuarios
@@ -16,8 +26,6 @@ services:
       DADOS_EXEMPLO: ${DADOS_EXEMPLO:-1}
     volumes:
       - dados_usuarios:/dados
-    ports:
-      - "127.0.0.1:8001:8000"   # TEMPORÁRIO (teste)
 
   inventario:
     <<: *comum
@@ -26,8 +34,6 @@ services:
       DADOS_EXEMPLO: ${DADOS_EXEMPLO:-1}
     volumes:
       - dados_inventario:/dados
-    ports:
-      - "127.0.0.1:8002:8000"   # TEMPORÁRIO (teste)
 
   chamados:
     <<: *comum
@@ -41,8 +47,6 @@ services:
       - inventario
     volumes:
       - dados_chamados:/dados
-    ports:
-      - "127.0.0.1:8003:8000"   # TEMPORÁRIO (teste)
 
 volumes:
   dados_usuarios:
