@@ -8,6 +8,10 @@ permissions:
 jobs:
   testes:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        servico: [usuarios, inventario]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -15,8 +19,9 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pip install -r requirements-dev.txt
-      - name: Testes (inclui testes de segurança)
+      - run: pip install -r servicos/${{ matrix.servico }}/requirements.txt pytest httpx pip-audit
+      - name: Testes de ${{ matrix.servico }} (inclui testes de segurança)
+        working-directory: servicos/${{ matrix.servico }}
         run: pytest -q
       - name: Dependências com falhas conhecidas
-        run: pip-audit -r requirements.txt
+        run: pip-audit -r servicos/${{ matrix.servico }}/requirements.txt
