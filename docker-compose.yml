@@ -48,7 +48,39 @@ services:
     volumes:
       - dados_chamados:/dados
 
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    user: "999:1000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    volumes:
+      - dados_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+
+  notificacoes:
+    <<: *comum
+    build: ./servicos/notificacoes
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - dados_notificacoes:/dados
+
 volumes:
   dados_usuarios:
   dados_inventario:
   dados_chamados:
+  dados_notificacoes:
+  dados_redis:
