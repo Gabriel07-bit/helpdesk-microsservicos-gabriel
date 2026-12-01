@@ -7,6 +7,7 @@ os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["USUARIOS_URL"] = "http://127.0.0.1:9"
 os.environ["INVENTARIO_URL"] = "http://127.0.0.1:9"
 os.environ["TIMEOUT_SEGUNDOS"] = "1"
+os.environ["REDIS_URL"] = "redis://127.0.0.1:9/0"  # fila fora do ar
 
 from datetime import datetime, timedelta, timezone
 
@@ -17,7 +18,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app import clientes, config
+from app import clientes, config, eventos
 from app.database import Base, get_db
 from app.erros import NaoEncontrado, RegraDeNegocio
 from app.main import app
@@ -81,3 +82,11 @@ def servicos_ok(monkeypatch):
     monkeypatch.setattr(clientes, "obter_ativo", ativo)
     monkeypatch.setattr(clientes, "obter_tecnico", tecnico)
     return repassados
+
+
+@pytest.fixture
+def eventos_publicados(monkeypatch):
+    """Troca a fila por uma lista. Cada item é (tipo, destinatario_id, mensagem)."""
+    publicados = []
+    monkeypatch.setattr(eventos, "publicar", lambda tipo, destinatario_id, mensagem: publicados.append((tipo, destinatario_id, mensagem)))
+    return publicados

@@ -4,14 +4,14 @@ import httpx
 ROTAS = [
     ("post", "/auth/login", "usuarios"), ("get", "/usuarios", "usuarios"),
     ("get", "/ativos", "inventario"), ("get", "/chamados", "chamados"),
-    ("get", "/chamados/painel", "chamados"), ("get", "/notificacoes", "chamados"),
+    ("get", "/chamados/painel", "chamados"), ("get", "/notificacoes", "notificacoes"),
 ]
 
 
 def test_saude_agrega_o_estado_dos_servicos(cliente, servicos):
     r = cliente.get("/saude").json()
     assert r["status"] == "ok"
-    assert r["servicos"] == {"usuarios": "ok", "inventario": "ok", "chamados": "ok"}
+    assert r["servicos"] == {"usuarios": "ok", "inventario": "ok", "chamados": "ok", "notificacoes": "ok"}
 
 
 def test_saude_mostra_servico_fora_do_ar(cliente, servicos):

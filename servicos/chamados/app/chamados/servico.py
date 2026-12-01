@@ -18,7 +18,7 @@ from app.chamados.esquemas import ChamadoCriar, ComentarioCriar
 from app.chamados.modelos import Chamado, Comentario
 from app.erros import NaoEncontrado, RegraDeNegocio, SemPermissao
 from app import clientes
-from app.notificacoes import servico as notificacoes
+from app import eventos
 from app.auth.dependencias import UsuarioToken as Usuario
 
 # Prazo para resolver o chamado, conforme a prioridade (SLA)
@@ -52,8 +52,8 @@ def abrir(db: Session, dados: ChamadoCriar, usuario: Usuario) -> Chamado:
         **dados.model_dump(), solicitante_id=usuario.id, status="aberto", criado_em=agora,
         prazo_sla=calcular_prazo(dados.prioridade, agora),
     ))
-    notificacoes.notificar(                                          # vira evento ChamadoAberto
-        db, "ChamadoAberto", usuario.id,
+    eventos.publicar(                                          # agora é evento ChamadoAberto
+        "ChamadoAberto", usuario.id,
         f"Seu chamado #{chamado.id} foi aberto. Prazo: {chamado.prazo_sla:%d/%m %H:%M}.",
     )
     return chamado
@@ -83,8 +83,8 @@ def atribuir(db: Session, chamado_id: int, tecnico_id: int, usuario: Usuario) ->
     if chamado.status == "aberto":
         chamado.status = "em_atendimento"
     repositorio.salvar(db, chamado)
-    notificacoes.notificar(                                          # vira evento ChamadoAtribuido
-        db, "ChamadoAtribuido", tecnico.id, f"O chamado #{chamado.id} foi atribuído a você."
+    eventos.publicar(                                          # agora é evento ChamadoAtribuido
+        "ChamadoAtribuido", tecnico.id, f"O chamado #{chamado.id} foi atribuído a você."
     )
     return chamado
 
@@ -102,7 +102,7 @@ def mudar_status(db: Session, chamado_id: int, novo_status: str, usuario: Usuari
     chamado.status = novo_status
     repositorio.salvar(db, chamado)
     if novo_status == "resolvido":
-        notificacoes.notificar(                                      # vira evento ChamadoResolvido
+        eventos.publicar(                                      # agora é evento ChamadoResolvido
             db, "ChamadoResolvido", chamado.solicitante_id,
             f"Seu chamado #{chamado.id} foi resolvido. Confirme se está tudo certo.",
         )

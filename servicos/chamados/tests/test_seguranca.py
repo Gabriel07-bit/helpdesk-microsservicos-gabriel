@@ -26,7 +26,7 @@ def token_com(chave, algoritmo="HS256", expira_em=timedelta(hours=1), perfil="ad
 
 def test_rotas_exigem_login(cliente):
     for metodo, rota in [("get", "/chamados"), ("get", "/chamados/1"), ("get", "/chamados/painel"),
-                         ("get", "/notificacoes"), ("post", "/chamados")]:
+                         ("post", "/chamados")]:
         assert getattr(cliente, metodo)(rota).status_code == 401, rota
 
 
@@ -124,13 +124,23 @@ def test_ativo_inexistente(cliente, servicos_ok):
     assert abrir(cliente, ana, ativo_id=999).status_code == 404
 
 
-def test_notificacoes_sao_so_do_proprio_usuario(cliente, servicos_ok):
+def test_eventos_sao_publicados_para_o_destinatario_certo(cliente, servicos_ok, eventos_publicados):
     cid = abrir(cliente, ana).json()["id"]
     cliente.patch(f"/chamados/{cid}/atribuir", headers=carla, json={"tecnico_id": CARLA})
     cliente.patch(f"/chamados/{cid}/status", headers=carla, json={"status": "resolvido"})
-    assert [n["tipo"] for n in cliente.get("/notificacoes", headers=ana).json()] == ["ChamadoAberto", "ChamadoResolvido"]
-    assert [n["tipo"] for n in cliente.get("/notificacoes", headers=carla).json()] == ["ChamadoAtribuido"]
-    assert cliente.get("/notificacoes", headers=bia).json() == []
+    assert [(tipo, dest) for tipo, dest, _ in eventos_publicados] == [
+        ("ChamadoAberto", ANA), ("ChamadoAtribuido", CARLA), ("ChamadoResolvido", ANA),
+    ]
+
+
+def test_fila_fora_do_ar_nao_impede_o_fluxo(cliente, servicos_ok):
+    cid = abrir(cliente, ana).json()["id"]  # a fila aponta para uma porta sem ninguém
+    assert cliente.patch(f"/chamados/{cid}/atribuir", headers=carla, json={"tecnico_id": CARLA}).status_code == 200
+    assert cliente.patch(f"/chamados/{cid}/status", headers=carla, json={"status": "resolvido"}).status_code == 200
+
+
+def test_chamados_nao_guarda_mais_notificacoes(cliente):
+    assert cliente.get("/notificacoes", headers=ana).status_code == 404
 
 
 # ---------- comunicação entre serviços ----------

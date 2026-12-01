@@ -10,7 +10,7 @@ import httpx
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 
-from app.config import CHAMADOS_URL, INVENTARIO_URL, TIMEOUT_SEGUNDOS, USUARIOS_URL
+from app.config import CHAMADOS_URL, INVENTARIO_URL, NOTIFICACOES_URL, TIMEOUT_SEGUNDOS, USUARIOS_URL
 from app.seguranca_http import CabecalhosDeSeguranca
 
 WEB = Path(__file__).parent / "web"
@@ -21,7 +21,7 @@ ROTAS = {
     "usuarios": (USUARIOS_URL, "Usuários"),
     "ativos": (INVENTARIO_URL, "Inventário"),
     "chamados": (CHAMADOS_URL, "Chamados"),
-    "notificacoes": (CHAMADOS_URL, "Chamados"),
+    "notificacoes": (NOTIFICACOES_URL, "Notificações"),
 }
 CABECALHOS_DE_IDA = {"authorization", "content-type", "accept"}
 
@@ -29,7 +29,7 @@ app = FastAPI(title="API Gateway", docs_url=None, redoc_url=None, openapi_url=No
 app.add_middleware(CabecalhosDeSeguranca)
 
 
-SERVICOS = {"usuarios": USUARIOS_URL, "inventario": INVENTARIO_URL, "chamados": CHAMADOS_URL}
+SERVICOS = {"usuarios": USUARIOS_URL, "inventario": INVENTARIO_URL, "chamados": CHAMADOS_URL, "notificacoes": NOTIFICACOES_URL}
 
 
 async def _verificar(cliente: httpx.AsyncClient, nome: str, base: str) -> tuple[str, str]:

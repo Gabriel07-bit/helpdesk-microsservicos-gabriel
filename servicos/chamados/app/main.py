@@ -11,7 +11,6 @@ from app.chamados.rotas import router as chamados_router
 from app.config import DOCS_ATIVA
 from app.database import Base, SessionLocal, engine
 from app.erros import NaoEncontrado, RegraDeNegocio, SemPermissao, ServicoIndisponivel
-from app.notificacoes.rotas import router as notificacoes_router
 from app.seguranca_http import CabecalhosDeSeguranca
 
 
@@ -31,7 +30,6 @@ app = FastAPI(
 )
 app.add_middleware(CabecalhosDeSeguranca)
 app.include_router(chamados_router)
-app.include_router(notificacoes_router)
 
 
 @app.exception_handler(NaoEncontrado)

@@ -3,9 +3,9 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
+from app import eventos
 from app.chamados import repositorio, servico
 from app.chamados.modelos import Chamado
-from app.notificacoes import servico as notificacoes
 
 ANA, BRUNO, CARLA = 2, 3, 4   # ids criados pelo serviço de Usuários
 
@@ -21,8 +21,8 @@ def carregar(db: Session) -> None:
             solicitante_id=solicitante_id, ativo_id=ativo_id, criado_em=agora,
             prazo_sla=servico.calcular_prazo(prioridade, agora),
         ))
-        notificacoes.notificar(db, "ChamadoAberto", solicitante_id,
-                               f"Seu chamado #{c.id} foi aberto. Prazo: {c.prazo_sla:%d/%m %H:%M}.")
+        eventos.publicar("ChamadoAberto", solicitante_id,
+                         f"Seu chamado #{c.id} foi aberto. Prazo: {c.prazo_sla:%d/%m %H:%M}.")
         return c
 
     c1 = novo("Computador não liga", "Apertei o botão e nada acontece.", "alta", ANA, 1)
@@ -31,4 +31,4 @@ def carregar(db: Session) -> None:
     c1.tecnico_id = CARLA
     c1.status = "em_atendimento"
     repositorio.salvar(db, c1)
-    notificacoes.notificar(db, "ChamadoAtribuido", CARLA, f"O chamado #{c1.id} foi atribuído a você.")
+    eventos.publicar("ChamadoAtribuido", CARLA, f"O chamado #{c1.id} foi atribuído a você.")

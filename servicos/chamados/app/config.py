@@ -15,5 +15,8 @@ USUARIOS_URL = os.getenv("USUARIOS_URL", "http://usuarios:8000")
 INVENTARIO_URL = os.getenv("INVENTARIO_URL", "http://inventario:8000")
 TIMEOUT_SEGUNDOS = float(os.getenv("TIMEOUT_SEGUNDOS", "3"))
 
+REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
+STREAM = "eventos-chamados"
+
 TAMANHO_MAXIMO_REQUISICAO = 64 * 1024
 DOCS_ATIVA = os.getenv("DOCS", "1") == "1"
