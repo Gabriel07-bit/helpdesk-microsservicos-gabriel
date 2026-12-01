@@ -116,7 +116,7 @@ Todas usam a senha **`Helpdesk2026`** (só para aula; em produção use `DADOS_E
 | PATCH | `/chamados/{id}/status` | Chamados | Técnico e admin (solicitante: fechar ou reabrir) |
 | POST | `/chamados/{id}/comentarios` | Chamados | Envolvidos |
 | GET | `/notificacoes` | Chamados | Logado |
-| GET | `/saude` | Gateway | Todos (cada serviço também tem a sua) |
+| GET | `/saude` | Gateway | Todos (mostra quais serviços estão no ar) |
 
 ## Estrutura
 

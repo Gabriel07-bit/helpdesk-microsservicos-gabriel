@@ -3,6 +3,7 @@
 Serve a tela do HelpDesk e encaminha cada rota para o serviço dono dela,
 repassando o token (Authorization). Se um serviço estiver fora do ar, responde 503.
 """
+import asyncio
 from pathlib import Path
 
 import httpx
@@ -28,9 +29,25 @@ app = FastAPI(title="API Gateway", docs_url=None, redoc_url=None, openapi_url=No
 app.add_middleware(CabecalhosDeSeguranca)
 
 
+SERVICOS = {"usuarios": USUARIOS_URL, "inventario": INVENTARIO_URL, "chamados": CHAMADOS_URL}
+
+
+async def _verificar(cliente: httpx.AsyncClient, nome: str, base: str) -> tuple[str, str]:
+    try:
+        resposta = await cliente.get(f"{base}/saude")
+        return nome, "ok" if resposta.status_code == 200 else "com_problema"
+    except httpx.HTTPError:
+        return nome, "fora_do_ar"
+
+
 @app.get("/saude", include_in_schema=False)
-def saude():
-    return {"status": "ok", "servico": "gateway"}
+async def saude():
+    """Pergunta a cada serviço se está no ar e resume o resultado."""
+    async with httpx.AsyncClient(timeout=2) as cliente:
+        resultados = await asyncio.gather(*(_verificar(cliente, n, b) for n, b in SERVICOS.items()))
+    servicos = dict(resultados)
+    geral = "ok" if all(s == "ok" for s in servicos.values()) else "degradado"
+    return {"status": geral, "servico": "gateway", "servicos": servicos}
 
 
 @app.get("/", include_in_schema=False)

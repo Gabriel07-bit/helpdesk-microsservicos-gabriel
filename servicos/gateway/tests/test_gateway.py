@@ -8,8 +8,21 @@ ROTAS = [
 ]
 
 
-def test_saude(cliente):
-    assert cliente.get("/saude").json() == {"status": "ok", "servico": "gateway"}
+def test_saude_agrega_o_estado_dos_servicos(cliente, servicos):
+    r = cliente.get("/saude").json()
+    assert r["status"] == "ok"
+    assert r["servicos"] == {"usuarios": "ok", "inventario": "ok", "chamados": "ok"}
+
+
+def test_saude_mostra_servico_fora_do_ar(cliente, servicos):
+    def responder(req):
+        if req.url.host == "inventario":
+            raise httpx.ConnectError("fora do ar")
+        return httpx.Response(200, json={"status": "ok"})
+    servicos.responder = responder
+    r = cliente.get("/saude").json()
+    assert r["status"] == "degradado"
+    assert r["servicos"]["inventario"] == "fora_do_ar" and r["servicos"]["usuarios"] == "ok"
 
 
 def test_cada_rota_vai_para_o_servico_certo(cliente, servicos):
@@ -71,7 +84,7 @@ def test_requisicao_grande_demais(cliente, servicos):
     assert r.status_code == 413 and servicos.recebidas == []
 
 
-def test_cabecalhos_de_seguranca(cliente):
+def test_cabecalhos_de_seguranca(cliente, servicos):
     r = cliente.get("/saude")
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["x-frame-options"] == "DENY"
