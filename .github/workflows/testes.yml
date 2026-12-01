@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        servico: [usuarios, inventario, chamados, gateway]
+        servico: [usuarios, inventario, chamados, gateway, notificacoes]
     steps:
       - uses: actions/checkout@v7
         with:

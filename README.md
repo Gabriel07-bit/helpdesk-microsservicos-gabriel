@@ -7,7 +7,8 @@
 **Aluno:** Gabriel Henrique · **Matrícula:** 01777141
 
 Sistema de chamados de TI em **Python + FastAPI**, que antes era um monólito e agora está dividido em
-**3 microsserviços** (Usuários, Inventário e Chamados) atrás de um **API Gateway**.
+**4 microsserviços** (Usuários, Inventário, Chamados e Notificações) atrás de um **API Gateway**,
+com uma **fila de eventos (Redis)** entre Chamados e Notificações.
 Cada serviço tem o **seu próprio banco de dados**, e tudo sobe com um único comando.
 
 ## Arquitetura
@@ -17,12 +18,16 @@ flowchart LR
     Tela[Navegador] -->|porta 8000| GW[API Gateway]
     GW -->|/auth, /usuarios| U[Serviço de Usuários]
     GW -->|/ativos| I[Serviço de Inventário]
-    GW -->|/chamados, /notificacoes| C[Serviço de Chamados]
+    GW -->|/chamados| C[Serviço de Chamados]
+    GW -->|/notificacoes| N[Serviço de Notificações]
     C -->|HTTP + token| U
     C -->|HTTP + token| I
     U --- BU[(Banco de Usuários)]
     I --- BI[(Banco de Inventário)]
     C --- BC[(Banco de Chamados)]
+    N --- BN[(Banco de Notificações)]
+    C -. evento .-> F[[Fila Redis]]
+    F -.-> N
 ```
 
 Só o gateway é acessível de fora (porta 8000). Os serviços e os bancos ficam numa rede interna do Docker,
@@ -33,7 +38,9 @@ sem nenhuma porta publicada.
 | **gateway** | Única porta de entrada: serve a tela e encaminha cada rota ao serviço dono dela | nenhum |
 | **usuarios** | Cadastro de usuários, login e emissão dos tokens JWT | `usuarios.db` |
 | **inventario** | Cadastro e consulta de equipamentos | `inventario.db` |
-| **chamados** | Chamados, SLA, comentários e notificações | `chamados.db` |
+| **chamados** | Chamados, SLA e comentários; publica eventos na fila | `chamados.db` |
+| **notificacoes** | Consome os eventos da fila e entrega os avisos de cada usuário | `notificacoes.db` |
+| **redis** | Fila de eventos (Redis Stream) | volume próprio |
 
 ## Decisões de arquitetura
 
@@ -66,6 +73,16 @@ Centraliza o acesso, esconde a topologia interna e permite trocar ou escalar um 
 Todos rodam com usuário sem privilégio, sistema de arquivos somente leitura, sem capacidades extras
 (`cap_drop: ALL`) e `no-new-privileges`. Só o volume do banco é gravável.
 
+**7. Notificações por evento, com fila (Redis).**
+O serviço de Chamados não chama mais as Notificações: ele **publica** os eventos `ChamadoAberto`,
+`ChamadoAtribuido` e `ChamadoResolvido` numa fila (Redis Stream) e segue em frente. O serviço de
+Notificações **consome** a fila e grava os avisos no banco dele. Se Notificações cair, os chamados continuam
+sendo abertos e os eventos esperam na fila até o serviço voltar. Se a fila cair, Chamados só registra o
+problema no log. Cada evento tem um id, então um evento repetido não gera aviso duplicado.
+
+**8. Saúde agregada no gateway.**
+`GET /saude` no gateway pergunta a cada serviço se está no ar e mostra o resumo (`ok` ou `degradado`).
+
 ## Trade-offs e limitações (o que muda ao sair do monólito)
 
 - **Consistência eventual:** sem chave estrangeira, um chamado pode apontar para um usuário ou equipamento
@@ -74,8 +91,8 @@ Todos rodam com usuário sem privilégio, sistema de arquivos somente leitura, s
   até o token vencer (60 min por padrão). No monólito isso era conferido no banco a cada pedido.
 - **Limite de tentativas de login em memória:** funciona com uma instância do serviço de Usuários; com
   várias, precisaria de um armazenamento compartilhado (por exemplo, Redis).
-- **Notificações dentro de Chamados:** por simplicidade, ficam no mesmo serviço. O passo natural seguinte
-  é um serviço próprio, alimentado por eventos (`ChamadoAberto`, `ChamadoAtribuido`, `ChamadoResolvido`).
+- **Entrega eventual das notificações:** o aviso chega alguns instantes depois do evento, e não no mesmo
+  pedido. Em troca, Chamados não depende de Notificações.
 
 ## Como rodar
 
@@ -115,7 +132,7 @@ Todas usam a senha **`Helpdesk2026`** (só para aula; em produção use `DADOS_E
 | PATCH | `/chamados/{id}/atribuir` | Chamados | Técnico e admin |
 | PATCH | `/chamados/{id}/status` | Chamados | Técnico e admin (solicitante: fechar ou reabrir) |
 | POST | `/chamados/{id}/comentarios` | Chamados | Envolvidos |
-| GET | `/notificacoes` | Chamados | Logado |
+| GET | `/notificacoes` | Notificações | Logado (só as próprias) |
 | GET | `/saude` | Gateway | Todos (mostra quais serviços estão no ar) |
 
 ## Estrutura
@@ -125,6 +142,7 @@ servicos/
 ├── gateway/      # porta 8000: tela + encaminhamento de rotas
 ├── usuarios/     # login, JWT e usuários (banco próprio)
 ├── inventario/   # equipamentos (banco próprio)
-└── chamados/     # chamados e notificações (banco próprio, chama os outros por HTTP)
+├── chamados/     # chamados (banco próprio, chama os outros por HTTP, publica eventos)
+└── notificacoes/ # consome eventos do Redis e entrega os avisos (banco próprio)
 docker-compose.yml
 ```
